@@ -68,3 +68,22 @@ def refund_order(email, order_id, reason="", confirm=False):
         db.execute("INSERT INTO refunds (order_id, amount, created_at, reason) VALUES (?, ?, ?, ?)",
                    (order_id, amount, TODAY, reason))
     return f"Возврат оформлен. {amount} ₽ поступят на карту за 5–10 рабочих дней"
+
+
+def issue_certificate(email, order_id, confirm=False):
+    orders = find_orders(email, order_id) if order_id else []
+    if not orders:
+        return "Заказ не найден"
+    order = orders[0]
+    with closing(connect()) as db, db:
+        row = db.execute("SELECT created_at FROM certificates WHERE order_id = ?", (order_id,)).fetchone()
+        if row:
+            return f"Сертификат уже выдан {row['created_at']}"
+        if order["status"] != "paid":
+            return "Для сертификата нужен оплаченный заказ"
+        if order["progress_pct"] < 80:
+            return "Для сертификата нужно пройти не менее 80% курса"
+        if confirm is not True:
+            return "Можно выдать сертификат"
+        db.execute("INSERT INTO certificates (order_id, created_at) VALUES (?, ?)", (order_id, TODAY))
+    return f"Сертификат выдан {TODAY}"
