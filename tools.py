@@ -39,3 +39,32 @@ def find_courses(query):
         if query.strip().lower() in name.lower():
             results.append(course.strip())
     return results
+
+
+TODAY = "2026-12-15"
+
+
+def refund_order(email, order_id, reason="", confirm=False):
+    orders = find_orders(email, order_id) if order_id else []
+    if not orders:
+        return "Заказ не найден"
+    order = orders[0]
+    if order["status"] == "refunded":
+        return "Возврат уже оформлен"
+    if order["status"] != "paid":
+        return "Заказ не оплачен"
+    if order["start_date"] <= TODAY:
+        if order["created_at"] < "2026-12-01" or order["progress_pct"] >= 30:
+            return "Заказ не подходит под условия возврата"
+
+    amount = order["amount"]
+    if confirm is not True:
+        return f"Можно вернуть {amount} ₽"
+
+    with closing(connect()) as db, db:
+        result = db.execute("UPDATE orders SET status = 'refunded' WHERE id = ? AND status = 'paid'", (order_id,))
+        if not result.rowcount:
+            return "Заказ уже не оплачен"
+        db.execute("INSERT INTO refunds (order_id, amount, created_at, reason) VALUES (?, ?, ?, ?)",
+                   (order_id, amount, TODAY, reason))
+    return f"Возврат оформлен. {amount} ₽ поступят на карту за 5–10 рабочих дней"
