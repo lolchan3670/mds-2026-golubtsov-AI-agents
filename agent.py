@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import urllib.request
 
 from tools import SHOP, find_courses, find_orders, refund_order, issue_certificate
@@ -43,3 +44,59 @@ def chat(messages):
     )
     with urllib.request.urlopen(request, timeout=60) as response:
         return json.load(response)
+
+
+PROMPT = """Ты сотрудник поддержки магазина. Отвечай кратко по-русски.
+Проверяй данные через инструменты. Если нет email или номера для операции, уточни их.
+Сообщай об оформлении только после успешного результата инструмента.
+""" + (SHOP / "rules.md").read_text(encoding="utf-8")
+
+
+def execute(name, args, task, confirm):
+    if name not in FUNCTIONS or not isinstance(args, dict) or "confirm" in args:
+        return "Неизвестный инструмент или неверные аргументы"
+    if name != "find_courses":
+        email = args.get("email", "")
+        if not email or email.lower() not in re.findall(r"[\w.+-]+@[\w.-]+\.\w+", task.lower()):
+            return "Попроси покупателя указать email"
+    result = FUNCTIONS[name](**args)
+    if name in ("refund_order", "issue_certificate") and result.startswith("Можно"):
+        if confirm and confirm(f"{args['order_id']}. {result}. Подтвердить?"):
+            return FUNCTIONS[name](**args, confirm=True)
+        return result + ". Операция не подтверждена"
+    return result
+
+
+def run_agent(task, max_steps=10, confirm=None):
+    messages = [{"role": "system", "content": PROMPT}, {"role": "user", "content": task}]
+    tokens = 0
+    trace = []
+    for step in range(1, max_steps + 1):
+        response = chat(messages)
+        tokens += response["usage"]["total_tokens"]
+        message = response["choices"][0]["message"]
+        messages.append(message)
+        if not message.get("tool_calls"):
+            return {"answer": message["content"], "steps": step, "tokens": tokens, "trace": trace}
+
+        for call in message["tool_calls"]:
+            name = call["function"]["name"]
+            try:
+                args = json.loads(call["function"]["arguments"])
+                result = execute(name, args, task, confirm)
+            except (ValueError, TypeError, AttributeError):
+                result = "Проверь аргументы инструмента"
+            trace.append({"step": step, "tool": name, "result": result})
+            messages.append({"role": "tool", "tool_call_id": call["id"],
+                             "content": json.dumps(result, ensure_ascii=False)})
+
+    return {"answer": "Не удалось решить задачу за отведённые шаги.",
+            "steps": max_steps, "tokens": tokens, "trace": trace}
+
+
+if __name__ == "__main__":
+    try:
+        result = run_agent(input("Вопрос: "), confirm=lambda text: input(text + " [да/нет] ").strip().lower() == "да")
+        print(result["answer"])
+    except OSError as error:
+        print("Ошибка соединения с моделью:", error)
