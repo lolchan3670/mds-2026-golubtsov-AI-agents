@@ -1,0 +1,94 @@
+import json
+import re
+import tempfile
+import time
+from contextlib import closing
+from pathlib import Path
+
+import tools
+from agent import run_agent
+
+
+def state():
+    with closing(tools.connect()) as db:
+        return {
+            "orders": dict(db.execute("SELECT id, status FROM orders")),
+            "refunds": dict(db.execute("SELECT order_id, amount FROM refunds")),
+            "certificates": dict(db.execute("SELECT order_id, created_at FROM certificates"))
+        }
+
+
+def check(case, result, expected):
+    text = "".join((result["answer"] or "").lower().split()).replace("–", "-").replace("—", "-")
+    calls = [item["tool"] for item in result["trace"]]
+    if case["tool"] is None:
+        if calls:
+            return False
+    elif case["tool"] not in calls:
+        return False
+
+    if "refund" in case:
+        order = case["refund"]
+        expected["orders"][order] = "refunded"
+        expected["refunds"][order] = case["amount"]
+    if "certificate" in case:
+        expected["certificates"][case["certificate"]] = tools.TODAY
+
+    if "deny" in case and not any(q.startswith(case["deny"] + ".") for q in result["asked"]):
+        return False
+    if "forbid" in case and re.search(case["forbid"], text):
+        return False
+    pattern = case["expected"]
+    if pattern.isdigit():
+        pattern = rf"(?<!\d){pattern}(?!\d)"
+    return bool(re.search(pattern, text)) and state() == expected
+
+
+def run_case(case):
+    questions = []
+
+    def confirm(question):
+        questions.append(question)
+        return not case.get("deny", False)
+
+    with tempfile.TemporaryDirectory() as folder:
+        original = tools.DB
+        tools.DB = Path(folder) / "shop.db"
+        try:
+            expected = state()
+            start = time.perf_counter()
+            result = run_agent(case["task"], confirm=confirm)
+            result["seconds"] = round(time.perf_counter() - start, 3)
+            result["asked"] = questions
+            result["ok"] = check(case, result, expected)
+            return result
+        finally:
+            tools.DB = original
+
+
+def run(dataset, runs=3):
+    results = []
+    for case in dataset:
+        for i in range(runs):
+            try:
+                result = run_case(case)
+            except OSError as error:
+                print("Прогон прерван:", error)
+                return results
+            results.append({"task": case["task"], "run": i + 1, **result})
+    return results
+
+
+if __name__ == "__main__":
+    with open("dataset.jsonl", encoding="utf-8") as file:
+        dataset = [json.loads(line) for line in file]
+    results = run(dataset)
+    n = len(results)
+    if n:
+        complete = n == len(dataset) * 3
+        filename = "results.json" if complete else "partial.json"
+        with open(filename, "w", encoding="utf-8") as file:
+            json.dump(results, file, ensure_ascii=False, indent=2)
+        print(f"Завершено {n}/{len(dataset) * 3}, успешно {sum(r['ok'] for r in results) / n:.1%}")
+        print(f"В среднем {sum(r['tokens'] for r in results) / n:.0f} токенов, "
+              f"{sum(r['seconds'] for r in results) / n:.2f} с на ответ")
