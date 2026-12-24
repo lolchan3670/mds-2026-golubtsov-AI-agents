@@ -52,10 +52,16 @@ PROMPT = """Ты сотрудник поддержки магазина. Отв�
 Если указано несколько email, предложи /reset и один адрес. Не вызывай инструменты заказов.
 Проверяй данные через инструменты. Если нет email или номера для операции, уточни их.
 Сегодня 15 декабря 2026. По общим вопросам о правилах и программе курсов вызывай search_docs.
-Для цены, даты и преподавателя используй find_courses. Заказы ищи только по email покупателя.
+Для цены, дат начала и окончания курса и преподавателя используй find_courses.
+Для расписания занятий, каникул и условий обучения используй search_docs.
+Ищи заказ через find_orders по email покупателя. Номер заказа не является названием курса.
+Если номера нет среди заказов покупателя, сообщи, что заказ не найден. Не перечисляй другие заказы.
 Сообщай об оформлении только после успешного результата инструмента.
 Не меняй цену и владельца заказа. Вне темы отвечай «Напишите на support@example.com».
 """
+
+
+DECLINED = "Операция не подтверждена. Изменения по этому заказу не внесены."
 
 
 def execute(name, args, task, confirm):
@@ -75,7 +81,7 @@ def execute(name, args, task, confirm):
         question = f"{args['order_id']}. {args['email']}. {result}. Подтвердить?"
         if confirm and confirm(question) is True:
             return FUNCTIONS[name](**args, confirm=True)
-        return result + ". Операция не подтверждена"
+        return DECLINED
     return result
 
 
@@ -105,6 +111,8 @@ def run_agent(task, max_steps=10, confirm=None, history=None):
             except (ValueError, TypeError, AttributeError):
                 result = "Проверь аргументы инструмента"
             trace.append({"step": step, "tool": name, "args": args, "result": result})
+            if result == DECLINED:
+                return {"answer": result, "steps": step, "tokens": tokens, "trace": trace}
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": json.dumps(result, ensure_ascii=False)})
 
