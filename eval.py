@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 import tools
-from agent import run_agent
+from agent import MODEL, run_agent
 
 
 def state():
@@ -84,10 +84,11 @@ def run(dataset, runs=3):
         for i in range(runs):
             try:
                 result = run_case(case)
-            except OSError as error:
+            except (OSError, ValueError, KeyError) as error:
                 print("Прогон прерван:", error)
                 return results
-            results.append({"task": case["task"], "run": i + 1, **result})
+            results.append({"model": MODEL, "task": case["task"], "run": i + 1, **result})
+            print(f"{len(results)}/{len(dataset) * runs}", "OK" if result["ok"] else "Ошибка", flush=True)
     return results
 
 
@@ -104,3 +105,5 @@ if __name__ == "__main__":
         print(f"Завершено {n}/{len(dataset) * 3}, успешно {sum(r['ok'] for r in results) / n:.1%}")
         print(f"В среднем {sum(r['tokens'] for r in results) / n:.0f} токенов, "
               f"{sum(r['seconds'] for r in results) / n:.2f} с на ответ")
+    if n != len(dataset) * 3:
+        raise SystemExit("Оценка не завершена")
