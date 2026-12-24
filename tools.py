@@ -1,3 +1,4 @@
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -30,9 +31,8 @@ def find_orders(email, order_id=None):
         return [dict(row) for row in db.execute(sql, (email.strip().lower(), order_id, order_id))]
 
 
-
 def search_docs(query):
-    words = [word.lower() for word in query.split() if len(word) > 2]
+    words = {word[:6] for word in re.findall(r"\w{3,}", query.lower())}
     hits = []
     for name in ("rules.md", "courses.md"):
         text = (SHOP / name).read_text(encoding="utf-8")
