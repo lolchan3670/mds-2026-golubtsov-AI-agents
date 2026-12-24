@@ -88,20 +88,23 @@ def run_agent(task, max_steps=10, confirm=None, history=None):
     trace = []
     for step in range(1, max_steps + 1):
         response = chat(messages)
-        tokens += response["usage"]["total_tokens"]
+        used = response["usage"]["total_tokens"]
+        tokens += used
         message = response["choices"][0]["message"]
         messages.append(message)
+        trace.append({"step": step, "tokens": used})
         if not message.get("tool_calls"):
             return {"answer": message["content"], "steps": step, "tokens": tokens, "trace": trace}
 
         for call in message["tool_calls"]:
             name = call["function"]["name"]
+            args = call["function"]["arguments"]
             try:
-                args = json.loads(call["function"]["arguments"])
-                result = execute(name, args, context, confirm)
+                args = json.loads(args)
+                result = execute(name, args, context, confirm if step < max_steps else None)
             except (ValueError, TypeError, AttributeError):
                 result = "Проверь аргументы инструмента"
-            trace.append({"step": step, "tool": name, "result": result})
+            trace.append({"step": step, "tool": name, "args": args, "result": result})
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": json.dumps(result, ensure_ascii=False)})
 

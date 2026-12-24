@@ -20,7 +20,9 @@ def state():
 
 def check(case, result, expected):
     text = "".join((result["answer"] or "").lower().split()).replace("–", "-").replace("—", "-")
-    calls = [item["tool"] for item in result["trace"]]
+    calls = [item["tool"] for item in result["trace"] if "tool" in item]
+    if result["steps"] > case.get("max_steps", 10):
+        return False
     if case["tool"] is None:
         if calls:
             return False
@@ -28,7 +30,7 @@ def check(case, result, expected):
         return False
 
     if "source" in case:
-        docs = [item["result"] for item in result["trace"] if item["tool"] == "search_docs"]
+        docs = [item["result"] for item in result["trace"] if item.get("tool") == "search_docs"]
         if not any(case["source"] in str(doc) for doc in docs):
             return False
 
@@ -67,7 +69,7 @@ def run_case(case):
         try:
             expected = state()
             start = time.perf_counter()
-            result = run_agent(case["task"], confirm=confirm)
+            result = run_agent(case["task"], max_steps=case.get("max_steps", 10), confirm=confirm)
             result["seconds"] = round(time.perf_counter() - start, 3)
             result["asked"] = questions
             result["ok"] = check(case, result, expected)
