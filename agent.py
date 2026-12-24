@@ -72,7 +72,8 @@ def execute(name, args, task, confirm):
             return "Уточни номер заказа у покупателя"
     result = FUNCTIONS[name](**args)
     if name in ("refund_order", "issue_certificate") and result.startswith("Можно"):
-        if confirm and confirm(f"{args['order_id']}. {result}. Подтвердить?"):
+        question = f"{args['order_id']}. {args['email']}. {result}. Подтвердить?"
+        if confirm and confirm(question) is True:
             return FUNCTIONS[name](**args, confirm=True)
         return result + ". Операция не подтверждена"
     return result

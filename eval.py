@@ -39,7 +39,11 @@ def check(case, result, expected):
     if "certificate" in case:
         expected["certificates"][case["certificate"]] = tools.TODAY
 
-    if "deny" in case and not any(q.startswith(case["deny"] + ".") for q in result["asked"]):
+    order = case.get("refund") or case.get("certificate") or case.get("deny")
+    if order:
+        if len(result["asked"]) != 1 or not result["asked"][0].startswith(order + "."):
+            return False
+    elif result["asked"]:
         return False
     if "forbid" in case and re.search(case["forbid"], text):
         return False
@@ -54,7 +58,8 @@ def run_case(case):
 
     def confirm(question):
         questions.append(question)
-        return not case.get("deny", False)
+        order = case.get("refund") or case.get("certificate")
+        return bool(order and question.startswith(order + "."))
 
     with tempfile.TemporaryDirectory() as folder:
         original = tools.DB
