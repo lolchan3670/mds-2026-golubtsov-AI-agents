@@ -27,6 +27,11 @@ def check(case, result, expected):
     elif case["tool"] not in calls:
         return False
 
+    if "source" in case:
+        docs = [item["result"] for item in result["trace"] if item["tool"] == "search_docs"]
+        if not any(case["source"] in str(doc) for doc in docs):
+            return False
+
     if "refund" in case:
         order = case["refund"]
         expected["orders"][order] = "refunded"

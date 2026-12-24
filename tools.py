@@ -29,6 +29,22 @@ def find_orders(email, order_id=None):
     with closing(connect()) as db:
         return [dict(row) for row in db.execute(sql, (email.strip().lower(), order_id, order_id))]
 
+
+
+def search_docs(query):
+    words = [word.lower() for word in query.split() if len(word) > 2]
+    hits = []
+    for name in ("rules.md", "courses.md"):
+        text = (SHOP / name).read_text(encoding="utf-8")
+        for section in text.split("\n## ")[1:]:
+            title = section.splitlines()[0]
+            score = sum(word in section.lower() for word in words)
+            score += sum(word in title.lower() for word in words)
+            if score:
+                hits.append((score, name + ": " + section.strip()))
+    return [text for score, text in sorted(hits, reverse=True)[:3]]
+
+
 def find_courses(query):
     with open(SHOP / "courses.md", encoding="utf-8") as file:
         courses = file.read().split("\n## ")[2:]
